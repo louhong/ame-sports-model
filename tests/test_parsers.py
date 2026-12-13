@@ -63,3 +63,15 @@ def test_injuries_and_news():
                           "categories": [{"type": "team", "description": "Boston Celtics"}],
                           "links": {"web": {"href": "https://e"}}}]}
     assert parse_news(news, T0)[0]["teams"] == "BOS"
+
+
+def test_game_date_is_pacific():
+    games, _ = parse_scoreboard(SCOREBOARD, T0)   # 03:00 UTC Dec 13 = 7 PM PT Dec 12
+    assert str(games[0]["game_date"]) == "2026-12-12"
+
+
+def test_config_found_and_has_policies():
+    from ame.config import get_settings
+    get_settings.cache_clear()
+    s = get_settings()
+    assert s.get("policies", {}).get("balanced") == 0.03

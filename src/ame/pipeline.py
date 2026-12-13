@@ -138,8 +138,10 @@ def collect(st: Storage | None = None, s: Settings | None = None, days_ahead: in
 def news(st: Storage | None = None, s: Settings | None = None, client=None) -> int:
     s = s or get_settings()
     st = st or get_storage(s)
-    today = _pt_today(s)
-    games = [g for g in latest_games(st, today) if g["game_date"] in (today, str(today)) and g["status"] != "STATUS_FINAL"]
+    now = _now()
+    games = [g for g in latest_games(st, _pt_today(s) - timedelta(days=1))
+             if g["status"] != "STATUS_FINAL" and g.get("start_time")
+             and now - timedelta(hours=1) <= g["start_time"] <= now + timedelta(hours=30)]
     if not games:
         return 0
     snaps = snapshots_for(st, [g["game_id"] for g in games])

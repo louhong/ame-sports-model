@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 from datetime import date, datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .http import get_json
 from .teams import to_abbr
@@ -45,7 +46,8 @@ def parse_scoreboard(data: dict[str, Any], collected_at: datetime | None = None)
         gid = f"nba-{ev.get('id')}"
         games.append({
             "game_id": gid, "sport": "nba", "season": season,
-            "game_date": start.date() if start else None, "start_time": start,
+            # Local (Pacific) date: a 7 PM PT tip-off is 03:00 UTC the next day.
+            "game_date": start.astimezone(ZoneInfo("America/Los_Angeles")).date() if start else None, "start_time": start,
             "home_team": h, "away_team": a, "status": status,
             "home_score": int(home["score"]) if final and home.get("score") not in (None, "") else None,
             "away_score": int(away["score"]) if final and away.get("score") not in (None, "") else None,

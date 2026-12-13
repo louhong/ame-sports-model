@@ -47,8 +47,12 @@ class Settings:
 @lru_cache(maxsize=1)
 def get_settings(path: str | None = None) -> Settings:
     _load_dotenv(ROOT / ".env")
-    cfg_path = Path(path or os.environ.get("AME_CONFIG", ROOT / "config" / "settings.yaml"))
-    raw = yaml.safe_load(cfg_path.read_text()) if cfg_path.exists() else {}
+    candidates = [path, os.environ.get("AME_CONFIG"), ROOT / "config" / "settings.yaml",
+                  Path.cwd() / "config" / "settings.yaml", Path("/app/config/settings.yaml")]
+    cfg_path = next((Path(c) for c in candidates if c and Path(c).exists()), None)
+    if cfg_path is None:
+        raise FileNotFoundError("config/settings.yaml not found; set AME_CONFIG")
+    raw = yaml.safe_load(cfg_path.read_text()) or {}
     return Settings(
         raw=raw or {},
         storage=os.environ.get("AME_STORAGE", "duckdb"),

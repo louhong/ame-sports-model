@@ -16,8 +16,16 @@ gcloud services enable run.googleapis.com cloudscheduler.googleapis.com bigquery
 
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 || \
   gcloud iam service-accounts create ame-runner --display-name "AME pipeline runner"
+# A new service account takes up to ~60 s to be visible to IAM: retry each binding.
 for role in roles/bigquery.dataEditor roles/bigquery.jobUser roles/secretmanager.secretAccessor roles/run.invoker; do
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$SA" --role "$role" --quiet >/dev/null
+  for attempt in 1 2 3 4 5 6; do
+    if gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$SA" --role "$role" \
+         --condition=None --quiet >/dev/null 2>&1; then
+      break
+    fi
+    [ "$attempt" = 6 ] && { echo "Could not grant $role to $SA"; exit 1; }
+    echo "Waiting for the service account to be ready ($role, try $attempt)..."; sleep 15
+  done
 done
 
 bq --location=US mk -d --if_exists=true "${PROJECT_ID}:${DATASET}" || true

@@ -57,6 +57,8 @@ sports:
       home_court_pts: 1.5
       rating_half_life_days: 120
       min_games_to_fit: 100
+    selection:
+      max_line_distance: 3.5       # only lines within 3.5 pts of the sharp line (tails are uncertain)
     odds_api:
       # Save credits: pull NFL odds only on game days. A run pulls if a game kicks off within
       # `near_kickoff_minutes`, or if it is the morning run (before `morning_before_hour` PT)

@@ -129,3 +129,15 @@ def test_tail_weights_keep_prior():
     m = list(np.round(rng.normal(2, 13.5, 3000)).astype(int)) + [31] * 40
     w = fit_key_weights(m, NFL_KEY_PRIOR)
     assert w[31] == 1.0 and w[28] == NFL_KEY_PRIOR[28]
+
+
+def test_nfl_rejects_far_alternate_lines():
+    from ame.models.ame import Prediction
+    from ame.selection.engine import evaluate_side
+    s = nfl_settings()
+    now = datetime.now(UTC)
+    pred = Prediction("v1-consensus", 3.0, 0.6, 3.0)          # market: home -3
+    near = evaluate_side(pred, "g", -2.5, "home", 0.50, 5000, now, s, KeyNumberMargin(13.5), 0, now=now)
+    far = evaluate_side(pred, "g", 7.5, "away", 0.20, 5000, now, s, KeyNumberMargin(13.5), 0, now=now)
+    assert not any(f.startswith("alt_line") for f in near.fails)
+    assert any(f.startswith("alt_line") for f in far.fails) and not far.qualified

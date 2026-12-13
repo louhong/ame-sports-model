@@ -94,7 +94,7 @@ def daily_audit(st: Storage, s: Settings, day: date) -> list[dict]:
 
 
 def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date | None = None,
-                nightly: bool = False) -> dict:
+                nightly: bool = False, run_id: str | None = None) -> dict:
     """Each cycle: push the latest run's qualified picks. Nightly: also yesterday's audit,
     the last 24h of news signals and model runs (so nothing is written twice)."""
     s = s or get_settings()
@@ -105,7 +105,13 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
 
     led = SheetsLedger(s.sheet_id)
     led.ensure_tabs()
-    fc = [r for r in latest_run_forecasts(st, s.sport) if r.get("price") is not None and r.get("qualified_policies")]
+    # Each cycle pushes only the run it just made. If that run made no forecasts (no open
+    # games), nothing is pushed, so an older run is never written twice.
+    if run_id is not None or nightly:
+        fc = [] if run_id is None else st.query(f"SELECT * FROM {st.table('forecasts')} WHERE run_id = $rid", {"rid": run_id})
+    else:
+        fc = latest_run_forecasts(st, s.sport)
+    fc = [r for r in fc if r.get("price") is not None and r.get("qualified_policies")]
     for r in fc:
         r["sport"] = s.sport
         r["matchup"] = _feat(r).get("matchup")

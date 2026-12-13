@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             logging.exception("news agent failed")
             out["news_error"] = str(e)
         out["predict"] = pipeline.predict(st, s)
-        out["sync"] = daily.sync_sheets(st, s)
+        out["sync"] = daily.sync_sheets(st, s, run_id=out["predict"]["run_id"] if out["predict"]["forecasts"] else "")
     elif a.cmd == "nightly":
         st = get_storage(s)
         out = {"settled": pipeline.settle(st, s), "learn": pipeline.learn(st, s), "sync": daily.sync_sheets(st, s, nightly=True)}

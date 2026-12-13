@@ -65,6 +65,11 @@ def evaluate_side(pred: Prediction, game_id: str, home_line: float, side: str, p
     # (for example a spread line read with the wrong sign), not a real edge.
     if edge > sel("max_edge", 0.15):
         fails.append(f"suspect_edge:{edge:.2f}")
+    # Alternate lines far from the market's line depend on the tail of the margin model,
+    # which is the least certain part. A sport can limit how far from the market line to go.
+    far = sel("max_line_distance", None)
+    if far is not None and abs(home_line + pred.mean_margin_market) > float(far):
+        fails.append(f"alt_line:{abs(home_line + pred.mean_margin_market):.1f}")
     if data_completeness < sel("min_data_completeness", 0.8):
         fails.append(f"completeness:{data_completeness:.2f}")
 

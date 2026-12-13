@@ -123,6 +123,7 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
     for r in fc:
         r["sport"] = s.sport
         r["matchup"] = _feat(r).get("matchup")
+        r["start_time"] = _feat(r).get("start_time")  # dashboard hides games that have started
         r["gauge"] = gauge_label(r["aggressiveness"] or 0)
     n_fc = led.append("Forecast History", fc)
     if not nightly:

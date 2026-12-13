@@ -10,7 +10,7 @@ log = logging.getLogger(__name__)
 TABS: dict[str, list[str]] = {
     "Forecast History": ["created_at", "forecast_id", "game_id", "matchup", "model_version", "side", "home_line",
                          "price", "p_cover", "p_break_even", "edge", "edge_lo", "aggressiveness", "gauge",
-                         "qualified_policies", "filter_fails", "content_hash", "sport"],
+                         "qualified_policies", "filter_fails", "content_hash", "sport", "start_time"],
     "Daily Audit": ["date", "policy", "picks", "graded", "wins", "hit_rate", "units", "roi", "clv_mean",
                     "clv_beat_rate", "max_drawdown", "notes", "sport"],
     "Model Change Log": ["created_at", "run_id", "model_version", "n_games", "promoted", "metrics", "notes", "sport"],

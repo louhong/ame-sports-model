@@ -60,7 +60,7 @@ class KeyNumberMargin:
 
 
 def fit_key_weights(margins: list[int], prior: dict[int, float] | None = None, prior_strength: float = 300,
-                    bandwidth: float = 3.0, max_k: int = 40) -> dict[int, float]:
+                    bandwidth: float = 3.0, max_k: int = 40, tail_k: int = 24) -> dict[int, float]:
     """Learn w(|m|) from final margins: observed frequency of |m| divided by a smoothed
     frequency, shrunk toward the prior with `prior_strength` games of weight."""
     prior = prior or NFL_KEY_PRIOR
@@ -79,6 +79,9 @@ def fit_key_weights(margins: list[int], prior: dict[int, float] | None = None, p
     out = {}
     for k in range(0, max_k + 1):
         i = k + 80
+        if k > tail_k:  # few games this far out: the ratio is noise, keep the prior
+            out[k] = float(prior.get(k, 1.0))
+            continue
         w = (counts[i] + prior_strength * smooth[i] * prior.get(k, 1.0)) / ((n + prior_strength) * smooth[i])
         out[k] = float(min(max(w, 0.05), 4.0))
     return out

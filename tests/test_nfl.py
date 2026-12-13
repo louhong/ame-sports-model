@@ -122,3 +122,10 @@ def test_nfl_odds_credit_saver():
     assert not pipeline._should_pull_odds(s, [{"start_time": morning + timedelta(days=3)}], morning)[0]
     from ame.config import get_settings
     assert pipeline._should_pull_odds(get_settings(sport="nba"), [], tz_now)[0]   # NBA: always
+
+
+def test_tail_weights_keep_prior():
+    rng = np.random.default_rng(1)
+    m = list(np.round(rng.normal(2, 13.5, 3000)).astype(int)) + [31] * 40
+    w = fit_key_weights(m, NFL_KEY_PRIOR)
+    assert w[31] == 1.0 and w[28] == NFL_KEY_PRIOR[28]

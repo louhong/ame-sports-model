@@ -112,6 +112,14 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
     else:
         fc = latest_run_forecasts(st, s.sport)
     fc = [r for r in fc if r.get("price") is not None and r.get("qualified_policies")]
+    # Polymarket lists many alternate lines per game. The Sheet gets only the best line per
+    # game and model (largest edge); BigQuery keeps every line.
+    best: dict[tuple, dict] = {}
+    for r in fc:
+        k = (r["game_id"], r["model_version"])
+        if k not in best or (r.get("edge") or 0) > (best[k].get("edge") or 0):
+            best[k] = r
+    fc = list(best.values())
     for r in fc:
         r["sport"] = s.sport
         r["matchup"] = _feat(r).get("matchup")

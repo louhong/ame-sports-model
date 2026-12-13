@@ -1,0 +1,61 @@
+"""Settings loader. YAML for model settings, environment for secrets."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_dotenv(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip())
+
+
+@dataclass
+class Settings:
+    raw: dict[str, Any]
+    storage: str = "duckdb"
+    duckdb_path: str = "data/ame.duckdb"
+    gcp_project: str | None = None
+    bq_dataset: str = "ame"
+    odds_api_key: str | None = None
+    sheet_id: str | None = None
+    polymarket_fee_bps: float = 0.0
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def get(self, dotted: str, default: Any = None) -> Any:
+        cur: Any = self.raw
+        for part in dotted.split("."):
+            if not isinstance(cur, dict) or part not in cur:
+                return default
+            cur = cur[part]
+        return cur
+
+
+@lru_cache(maxsize=1)
+def get_settings(path: str | None = None) -> Settings:
+    _load_dotenv(ROOT / ".env")
+    cfg_path = Path(path or os.environ.get("AME_CONFIG", ROOT / "config" / "settings.yaml"))
+    raw = yaml.safe_load(cfg_path.read_text()) if cfg_path.exists() else {}
+    return Settings(
+        raw=raw or {},
+        storage=os.environ.get("AME_STORAGE", "duckdb"),
+        duckdb_path=os.environ.get("AME_DUCKDB_PATH", str(ROOT / "data" / "ame.duckdb")),
+        gcp_project=os.environ.get("AME_GCP_PROJECT") or None,
+        bq_dataset=os.environ.get("AME_BQ_DATASET", "ame"),
+        odds_api_key=os.environ.get("ODDS_API_KEY") or None,
+        sheet_id=os.environ.get("AME_SHEET_ID") or None,
+        polymarket_fee_bps=float(os.environ.get("POLYMARKET_TAKER_FEE_BPS", "0") or 0),
+    )

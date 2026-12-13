@@ -1,0 +1,43 @@
+# AME settings. Values here are defaults; env vars override secrets only.
+sport: nba
+timezone: America/Los_Angeles
+
+model:
+  margin_sd: 12.5            # NBA final-margin std dev around the market (pts); refit from data
+  v2_rating_weight: 0.15     # prior shrink weight of rating model vs market (learned later)
+  v2_news_weight: 0.5        # prior weight on news-agent injury impact (pts)
+  v2_rest_pts_per_day: 0.6   # prior rest effect per day of rest difference (capped at 3 days)
+  v2_b2b_pts: 1.5            # prior penalty for 2nd night of back-to-back
+  home_court_pts: 2.0        # used by rating model only
+  ridge_alpha: 25.0
+  min_games_to_fit: 150      # below this, V2 uses priors only
+
+selection:
+  freshness_minutes: 20
+  min_liquidity_usd: 500     # order book depth within 2c of best ask
+  max_ci_width: 0.20
+  require_ci_lower_gt_zero: true
+  min_data_completeness: 0.8
+
+policies:                    # shadow policies (paper only)
+  conservative: 0.05
+  balanced: 0.03
+  aggressive: 0.01
+primary_policy: balanced
+
+promotion_gate:
+  min_settled_games: 100
+  min_oos_improvement_pp: 5.0   # pp of CLV-beat rate or ROI vs V1
+  require_ci_excludes_zero: true
+
+schedule_pt:                 # Pacific time
+  collect: ["06:48", "08:18", "11:18", "14:18", "16:18", "18:18"]
+  # Extra pre-tip pulls so the last sharp line before tip-off (the closing line, for CLV)
+  # is fresh. 9 pulls/day x 30 days = ~270 Odds API credits (free tier = 500).
+  closing: ["15:50", "16:50", "18:50"]
+  early_review: "08:30"
+  primary_report: "11:30"
+  nba_reassessment: "14:30"
+  evening_review: "16:30"
+  late_review: "18:30"
+  nightly: "02:15"               # settle + learn + sync

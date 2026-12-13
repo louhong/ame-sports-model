@@ -1,0 +1,120 @@
+"""ESPN public site API (free, no key): schedule/results, free consensus odds, injuries, news.
+
+These endpoints are unofficial. They are stable in practice but can change without notice,
+so every parser here is defensive and the data-completeness filter catches gaps.
+"""
+from __future__ import annotations
+
+import hashlib
+from datetime import date, datetime, timezone
+from typing import Any
+
+from .http import get_json
+from .teams import to_abbr
+
+BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _ts(s: str | None) -> datetime | None:
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def parse_scoreboard(data: dict[str, Any], collected_at: datetime | None = None) -> tuple[list[dict], list[dict]]:
+    """Return (games, market_snapshots) from an ESPN scoreboard payload."""
+    collected_at = collected_at or _now()
+    games, snaps = [], []
+    season = (data.get("season") or {}).get("year")
+    for ev in data.get("events", []):
+        comp = (ev.get("competitions") or [{}])[0]
+        teams = {c.get("homeAway"): c for c in comp.get("competitors", [])}
+        home, away = teams.get("home", {}), teams.get("away", {})
+        h = to_abbr((home.get("team") or {}).get("abbreviation") or (home.get("team") or {}).get("displayName"))
+        a = to_abbr((away.get("team") or {}).get("abbreviation") or (away.get("team") or {}).get("displayName"))
+        start = _ts(ev.get("date"))
+        status = ((ev.get("status") or {}).get("type") or {}).get("name", "")
+        final = ((ev.get("status") or {}).get("type") or {}).get("completed", False)
+        gid = f"nba-{ev.get('id')}"
+        games.append({
+            "game_id": gid, "sport": "nba", "season": season,
+            "game_date": start.date() if start else None, "start_time": start,
+            "home_team": h, "away_team": a, "status": status,
+            "home_score": int(home["score"]) if final and home.get("score") not in (None, "") else None,
+            "away_score": int(away["score"]) if final and away.get("score") not in (None, "") else None,
+            "neutral_site": bool(comp.get("neutralSite", False)), "collected_at": collected_at,
+        })
+        for odd in comp.get("odds") or []:
+            spread = odd.get("spread")
+            if spread is None:
+                continue
+            # ESPN 'spread' is the home line (negative = home favored) in current payloads.
+            prov = (odd.get("provider") or {}).get("name", "espn")
+            hp = ((odd.get("homeTeamOdds") or {}).get("spreadOdds"))
+            ap = ((odd.get("awayTeamOdds") or {}).get("spreadOdds"))
+            snaps.append({
+                "snapshot_id": hashlib.sha1(f"{gid}|espn|{prov}|{collected_at.isoformat()}".encode()).hexdigest()[:16],
+                "game_id": gid, "source": "espn", "book": prov, "market": "spread",
+                "home_line": float(spread), "home_price": hp, "away_price": ap,
+                "home_prob_novig": None, "home_ask": None, "away_ask": None,
+                "home_ask_depth_usd": None, "away_ask_depth_usd": None, "market_ref": None,
+                "source_updated_at": None, "collected_at": collected_at,
+            })
+    return games, snaps
+
+
+def fetch_scoreboard(day: date) -> tuple[list[dict], list[dict]]:
+    data = get_json(f"{BASE}/scoreboard", {"dates": day.strftime("%Y%m%d"), "limit": 50})
+    return parse_scoreboard(data)
+
+
+def parse_injuries(data: dict[str, Any], collected_at: datetime | None = None) -> list[dict]:
+    collected_at = collected_at or _now()
+    rows = []
+    for team in data.get("injuries", []):
+        for inj in team.get("injuries", []):
+            ath = inj.get("athlete") or {}
+            t = to_abbr((ath.get("team") or {}).get("abbreviation") or team.get("displayName"))
+            details = inj.get("details") or {}
+            rows.append({
+                "game_id": None, "team": t, "player": ath.get("displayName"),
+                "status": inj.get("status"),
+                "detail": inj.get("shortComment") or details.get("detail") or details.get("type"),
+                "source": "espn", "source_updated_at": _ts(inj.get("date")), "collected_at": collected_at,
+            })
+    return rows
+
+
+def fetch_injuries() -> list[dict]:
+    return parse_injuries(get_json(f"{BASE}/injuries"))
+
+
+def parse_news(data: dict[str, Any], collected_at: datetime | None = None) -> list[dict]:
+    collected_at = collected_at or _now()
+    rows = []
+    for art in data.get("articles", []):
+        teams = []
+        for c in art.get("categories", []) or []:
+            if c.get("type") == "team":
+                ab = to_abbr((c.get("team") or {}).get("description") or c.get("description"))
+                if ab:
+                    teams.append(ab)
+        url = ((art.get("links") or {}).get("web") or {}).get("href")
+        nid = str(art.get("id") or hashlib.sha1((url or art.get("headline", "")).encode()).hexdigest()[:16])
+        rows.append({
+            "news_id": f"espn-{nid}", "headline": art.get("headline"), "description": art.get("description"),
+            "url": url, "published_at": _ts(art.get("published")), "teams": ",".join(sorted(set(teams))),
+            "source": "espn", "collected_at": collected_at,
+        })
+    return rows
+
+
+def fetch_news(limit: int = 50) -> list[dict]:
+    return parse_news(get_json(f"{BASE}/news", {"limit": limit}))

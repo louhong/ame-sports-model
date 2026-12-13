@@ -61,6 +61,10 @@ def evaluate_side(pred: Prediction, game_id: str, home_line: float, side: str, p
         fails.append(f"ci_width:{p_hi - p_lo:.2f}")
     if sel("require_ci_lower_gt_zero", True) and edge_lo <= 0:
         fails.append("ci_lower<=0")
+    # Sanity guard: a very large edge against a liquid market is almost always a data error
+    # (for example a spread line read with the wrong sign), not a real edge.
+    if edge > sel("max_edge", 0.15):
+        fails.append(f"suspect_edge:{edge:.2f}")
     if data_completeness < sel("min_data_completeness", 0.8):
         fails.append(f"completeness:{data_completeness:.2f}")
 

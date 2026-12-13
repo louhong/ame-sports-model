@@ -34,3 +34,14 @@ def test_break_even_and_ev():
     assert expected_value(0.55, 0.5) == pytest.approx(0.05)
     with pytest.raises(ValueError):
         break_even(1.2)
+
+
+def test_suspect_edge_rejected():
+    from datetime import datetime, timezone
+    from ame.config import get_settings
+    from ame.models.ame import Prediction
+    from ame.selection.engine import evaluate_side
+    now = datetime.now(timezone.utc)
+    pred = Prediction("v1-consensus", mean_margin=10.0, se=0.5, mean_margin_market=10.0)
+    c = evaluate_side(pred, "g", -2.5, "home", 0.40, 5000, now, get_settings(), 12.5, 0, now=now)
+    assert any(f.startswith("suspect_edge") for f in c.fails) and not c.qualified

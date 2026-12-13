@@ -6,7 +6,7 @@ from typing import Any
 import duckdb
 
 from .base import Storage
-from .schema import TABLES, duckdb_ddl
+from .schema import _DUCK, ADDED_COLUMNS, TABLES, duckdb_ddl
 
 
 class DuckDBStorage(Storage):
@@ -19,6 +19,8 @@ class DuckDBStorage(Storage):
     def init(self) -> None:
         for t in TABLES:
             self.con.execute(duckdb_ddl(t))
+        for t, c in ADDED_COLUMNS:
+            self.con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {_DUCK[TABLES[t][c]]}")
 
     def table(self, name: str) -> str:
         return name

@@ -23,11 +23,12 @@ TABLES: dict[str, dict[str, str]] = {
     "injuries": {
         "game_id": "STRING", "team": "STRING", "player": "STRING", "status": "STRING",
         "detail": "STRING", "source": "STRING", "source_updated_at": "TIMESTAMP",
-        "collected_at": "TIMESTAMP",
+        "collected_at": "TIMESTAMP", "sport": "STRING",
     },
     "news_items": {
         "news_id": "STRING", "headline": "STRING", "description": "STRING", "url": "STRING",
         "published_at": "TIMESTAMP", "teams": "STRING", "source": "STRING", "collected_at": "TIMESTAMP",
+        "sport": "STRING",
     },
     "news_signals": {
         "signal_id": "STRING", "game_id": "STRING", "team": "STRING", "player": "STRING",
@@ -50,8 +51,12 @@ TABLES: dict[str, dict[str, str]] = {
     "learning_runs": {
         "run_id": "STRING", "model_version": "STRING", "n_games": "INT", "params": "JSON",
         "metrics": "JSON", "promoted": "BOOL", "notes": "STRING", "created_at": "TIMESTAMP",
+        "sport": "STRING",
     },
 }
+
+# Columns added after v0.1. `init` adds them to existing tables. Old rows have NULL = "nba".
+ADDED_COLUMNS: list[tuple[str, str]] = [("injuries", "sport"), ("news_items", "sport"), ("learning_runs", "sport")]
 
 _DUCK = {"STRING": "VARCHAR", "FLOAT": "DOUBLE", "INT": "BIGINT", "BOOL": "BOOLEAN",
          "TIMESTAMP": "TIMESTAMPTZ", "DATE": "DATE", "JSON": "VARCHAR"}

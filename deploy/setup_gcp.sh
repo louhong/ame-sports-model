@@ -43,7 +43,11 @@ SECRETS="ODDS_API_KEY=ODDS_API_KEY:latest,ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:la
 for job in cycle nightly; do
   gcloud run jobs deploy "ame-${job}" --image "$IMAGE" --region "$REGION" --service-account "$SA" \
     --args "$job" --set-env-vars "$ENVS" --set-secrets "$SECRETS" --max-retries 1 --task-timeout 900s
+  # NFL: same image and tables, `--sport nfl`.
+  gcloud run jobs deploy "ame-nfl-${job}" --image "$IMAGE" --region "$REGION" --service-account "$SA" \
+    --args="--sport,nfl,${job}" --set-env-vars "$ENVS" --set-secrets "$SECRETS" --max-retries 1 --task-timeout 1800s
 done
+# Creates tables and adds new columns (safe to run again).
 gcloud run jobs execute ame-cycle --region "$REGION" --args init --wait || true
 
 schedule() {  # name, cron, job
@@ -64,5 +68,14 @@ schedule ame-1650 "50 16 * * *" ame-cycle   # pre-tip / closing line
 schedule ame-1818 "18 18 * * *" ame-cycle
 schedule ame-1850 "50 18 * * *" ame-cycle   # pre-tip / closing line
 schedule ame-nightly "15 2 * * *" ame-nightly
+
+# NFL, every day. The job reads ESPN and Polymarket each time, but it pulls The Odds API only
+# on game days: on the morning run, or when a game kicks off within 45 minutes.
+schedule ame-nfl-0700 "0 7 * * *"   ame-nfl-cycle   # game-day morning
+schedule ame-nfl-0950 "50 9 * * *"  ame-nfl-cycle   # before 10:00 kickoffs
+schedule ame-nfl-1255 "55 12 * * *" ame-nfl-cycle   # before 13:05 kickoffs
+schedule ame-nfl-1315 "15 13 * * *" ame-nfl-cycle   # before 13:25 kickoffs
+schedule ame-nfl-1650 "50 16 * * *" ame-nfl-cycle   # before 17:00-17:20 night games
+schedule ame-nfl-nightly "30 2 * * *" ame-nfl-nightly
 
 echo "Done. Share the Google Sheet with ${SA} as Editor."

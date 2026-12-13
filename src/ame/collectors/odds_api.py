@@ -18,7 +18,8 @@ from .matching import match_game
 from .teams import to_abbr
 
 log = logging.getLogger(__name__)
-URL = "https://api.the-odds-api.com/v4/sports/basketball_nba/odds"
+SPORT_KEYS = {"nba": "basketball_nba", "nfl": "americanfootball_nfl"}
+URL = "https://api.the-odds-api.com/v4/sports/{key}/odds"
 SHARP_BOOKS = ("pinnacle",)
 DEFAULT_BOOKS = "pinnacle,draftkings,fanduel,betmgm,williamhill_us"
 
@@ -27,11 +28,12 @@ def _ts(s: str | None) -> datetime | None:
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
-def parse_odds(data: list[dict[str, Any]], games: list[dict], collected_at: datetime | None = None) -> list[dict]:
+def parse_odds(data: list[dict[str, Any]], games: list[dict], collected_at: datetime | None = None,
+               sport: str = "nba") -> list[dict]:
     collected_at = collected_at or datetime.now(timezone.utc)
     rows = []
     for ev in data:
-        home, away = to_abbr(ev.get("home_team")), to_abbr(ev.get("away_team"))
+        home, away = to_abbr(ev.get("home_team"), sport), to_abbr(ev.get("away_team"), sport)
         gid = match_game(games, home, away, _ts(ev.get("commence_time")))
         if gid is None:
             log.warning("odds-api: no game match for %s @ %s", away, home)
@@ -41,7 +43,7 @@ def parse_odds(data: list[dict[str, Any]], games: list[dict], collected_at: date
             for mk in bk.get("markets", []):
                 if mk.get("key") != "spreads":
                     continue
-                outs = {to_abbr(o.get("name")): o for o in mk.get("outcomes", [])}
+                outs = {to_abbr(o.get("name"), sport): o for o in mk.get("outcomes", [])}
                 ho, ao = outs.get(game["home_team"]), outs.get(game["away_team"])
                 if not ho or not ao or ho.get("point") is None:
                     continue
@@ -59,12 +61,13 @@ def parse_odds(data: list[dict[str, Any]], games: list[dict], collected_at: date
     return rows
 
 
-def fetch_odds(api_key: str, games: list[dict], bookmakers: str = DEFAULT_BOOKS) -> tuple[list[dict], dict]:
+def fetch_odds(api_key: str, games: list[dict], bookmakers: str = DEFAULT_BOOKS,
+               sport: str = "nba") -> tuple[list[dict], dict]:
     params = {"apiKey": api_key, "markets": "spreads", "bookmakers": bookmakers,
               "oddsFormat": "decimal", "dateFormat": "iso"}
-    r = httpx.get(URL, params=params, timeout=20)
+    r = httpx.get(URL.format(key=SPORT_KEYS[sport]), params=params, timeout=20)
     r.raise_for_status()
     usage = {"remaining": r.headers.get("x-requests-remaining"), "used": r.headers.get("x-requests-used"),
              "last": r.headers.get("x-requests-last")}
     log.info("odds-api credits: %s", usage)
-    return parse_odds(r.json(), games), usage
+    return parse_odds(r.json(), games, sport=sport), usage

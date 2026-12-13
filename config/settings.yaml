@@ -1,4 +1,6 @@
 # AME settings. Values here are defaults; env vars override secrets only.
+# Shared values first; the `sports:` block at the end overrides them per sport.
+# Pick the sport with `ame --sport nfl <job>` or AME_SPORT=nfl.
 sport: nba
 timezone: America/Los_Angeles
 
@@ -42,3 +44,25 @@ schedule_pt:                 # Pacific time
   evening_review: "16:30"
   late_review: "18:30"
   nightly: "02:15"               # settle + learn + sync
+
+sports:
+  nba: {}
+  nfl:
+    model:
+      margin_sd: 13.5              # NFL final-margin std dev around the market (pts)
+      key_numbers: true            # margin model with spikes at 3, 7, 10, 14 (learned from results)
+      key_prior_strength: 300      # games of weight for the built-in key-number prior
+      v2_rest_pts_per_day: 0.0     # NBA-style rest features do not apply to weekly games
+      v2_b2b_pts: 0.0
+      home_court_pts: 1.5
+      rating_half_life_days: 120
+      min_games_to_fit: 100
+    odds_api:
+      # Save credits: pull NFL odds only on game days. A run pulls if a game kicks off within
+      # `near_kickoff_minutes`, or if it is the morning run (before `morning_before_hour` PT)
+      # and a game is today. About 2 pulls on Thu/Mon and 5 on Sunday (~40-60 credits/month).
+      near_kickoff_minutes: 45
+      morning_before_hour: 9
+    schedule_pt:
+      cycle: ["07:00", "09:50", "12:55", "13:15", "16:50"]
+      nightly: "02:30"

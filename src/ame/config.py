@@ -23,6 +23,26 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(k.strip(), v.strip())
 
 
+SPORTS = ("nba", "nfl")
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def for_sport(raw: dict[str, Any], sport: str) -> dict[str, Any]:
+    """Shared settings with the `sports.<sport>` block merged on top."""
+    if sport not in SPORTS:
+        raise ValueError(f"unknown sport {sport!r}; expected one of {SPORTS}")
+    base = {k: v for k, v in raw.items() if k != "sports"}
+    out = _merge(base, (raw.get("sports") or {}).get(sport) or {})
+    out["sport"] = sport
+    return out
+
+
 @dataclass
 class Settings:
     raw: dict[str, Any]
@@ -43,9 +63,13 @@ class Settings:
             cur = cur[part]
         return cur
 
+    @property
+    def sport(self) -> str:
+        return str(self.raw.get("sport", "nba"))
 
-@lru_cache(maxsize=1)
-def get_settings(path: str | None = None) -> Settings:
+
+@lru_cache(maxsize=4)
+def get_settings(path: str | None = None, sport: str | None = None) -> Settings:
     _load_dotenv(ROOT / ".env")
     candidates = [path, os.environ.get("AME_CONFIG"), ROOT / "config" / "settings.yaml",
                   Path.cwd() / "config" / "settings.yaml", Path("/app/config/settings.yaml")]
@@ -53,8 +77,9 @@ def get_settings(path: str | None = None) -> Settings:
     if cfg_path is None:
         raise FileNotFoundError("config/settings.yaml not found; set AME_CONFIG")
     raw = yaml.safe_load(cfg_path.read_text()) or {}
+    sport = sport or os.environ.get("AME_SPORT") or raw.get("sport", "nba")
     return Settings(
-        raw=raw or {},
+        raw=for_sport(raw, sport),
         storage=os.environ.get("AME_STORAGE", "duckdb"),
         duckdb_path=os.environ.get("AME_DUCKDB_PATH", str(ROOT / "data" / "ame.duckdb")),
         gcp_project=os.environ.get("AME_GCP_PROJECT") or None,

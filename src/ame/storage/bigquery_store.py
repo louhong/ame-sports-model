@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from .base import Storage
-from .schema import TABLES, bigquery_ddl
+from .schema import _BQ, ADDED_COLUMNS, TABLES, bigquery_ddl
 
 
 class BigQueryStorage(Storage):
@@ -19,6 +19,9 @@ class BigQueryStorage(Storage):
         self.client.create_dataset(f"{self.project}.{self.dataset}", exists_ok=True)
         for t in TABLES:
             self.client.query(bigquery_ddl(f"{self.project}.{self.dataset}", t)).result()
+        for t, c in ADDED_COLUMNS:
+            self.client.query(f"ALTER TABLE `{self.project}.{self.dataset}.{t}` "
+                              f"ADD COLUMN IF NOT EXISTS {c} {_BQ[TABLES[t][c]]}").result()
 
     def table(self, name: str) -> str:
         return f"`{self.project}.{self.dataset}.{name}`"

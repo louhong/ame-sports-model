@@ -18,8 +18,9 @@ def _feat(r: dict) -> dict:
     return json.loads(f) if isinstance(f, str) else (f or {})
 
 
-def latest_run_forecasts(st: Storage) -> list[dict]:
-    run = st.query(f"SELECT run_id FROM {st.table('forecasts')} ORDER BY created_at DESC LIMIT 1")
+def latest_run_forecasts(st: Storage, sport: str = "nba") -> list[dict]:
+    run = st.query(f"""SELECT run_id FROM {st.table('forecasts')} WHERE game_id LIKE '{sport}-%'
+                       ORDER BY created_at DESC LIMIT 1""")
     if not run:
         return []
     return st.query(f"SELECT * FROM {st.table('forecasts')} WHERE run_id = $rid", {"rid": run[0]["run_id"]})
@@ -28,13 +29,13 @@ def latest_run_forecasts(st: Storage) -> list[dict]:
 def primary_report(st: Storage | None = None, s: Settings | None = None) -> str:
     s = s or get_settings()
     st = st or get_storage(s)
-    rows = latest_run_forecasts(st)
+    rows = latest_run_forecasts(st, s.sport)
     if not rows:
         return "# AME Primary Report\n\nNo forecasts yet. Run `ame collect` then `ame predict`.\n"
     pol = s.get("primary_policy", "balanced")
     created = rows[0]["created_at"]
     priced = [r for r in rows if r.get("price") is not None]
-    lines = [f"# AME Primary Report: NBA spreads", f"_Run {rows[0]['run_id']} at {created} UTC. Paper only._", ""]
+    lines = [f"# AME Primary Report: {s.sport.upper()} spreads", f"_Run {rows[0]['run_id']} at {created} UTC. Paper only._", ""]
     for model in ("v1", "v2"):
         q = [r for r in priced if r["model_version"].startswith(model) and pol in (r["qualified_policies"] or "")]
         best: dict[str, dict] = {}
@@ -73,7 +74,8 @@ def daily_audit(st: Storage, s: Settings, day: date) -> list[dict]:
       SELECT f.*, s.result, s.pnl_per_unit, s.clv_prob FROM {st.table('forecasts')} f
       JOIN {st.table('games')} g ON g.game_id = f.game_id
       LEFT JOIN {st.table('settlements')} s ON s.forecast_id = f.forecast_id
-      WHERE g.game_date = '{day.isoformat()}' AND f.price IS NOT NULL AND f.qualified_policies <> ''""")
+      WHERE g.game_date = '{day.isoformat()}' AND f.price IS NOT NULL AND f.qualified_policies <> ''
+        AND f.game_id LIKE '{s.sport}-%'""")
     out = []
     for pol in s.get("policies", {}):
         for model in ("v1", "v2"):
@@ -86,7 +88,8 @@ def daily_audit(st: Storage, s: Settings, day: date) -> list[dict]:
             out.append({"date": day.isoformat(), "policy": pol if model == "v1" else f"{pol}-v2",
                         "picks": m["n"], "graded": m["graded"], "wins": m["wins"], "hit_rate": m["hit_rate"],
                         "units": m["units"], "roi": m["roi"], "clv_mean": m["clv_mean"],
-                        "clv_beat_rate": m["clv_beat_rate"], "max_drawdown": m["max_drawdown"], "notes": ""})
+                        "clv_beat_rate": m["clv_beat_rate"], "max_drawdown": m["max_drawdown"], "notes": "",
+                        "sport": s.sport})
     return out
 
 
@@ -102,8 +105,9 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
 
     led = SheetsLedger(s.sheet_id)
     led.ensure_tabs()
-    fc = [r for r in latest_run_forecasts(st) if r.get("price") is not None and r.get("qualified_policies")]
+    fc = [r for r in latest_run_forecasts(st, s.sport) if r.get("price") is not None and r.get("qualified_policies")]
     for r in fc:
+        r["sport"] = s.sport
         r["matchup"] = _feat(r).get("matchup")
         r["gauge"] = gauge_label(r["aggressiveness"] or 0)
     n_fc = led.append("Forecast History", fc)
@@ -112,8 +116,10 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
     day = day or (datetime.now(timezone.utc) - timedelta(days=1)).date()
     n_audit = led.append("Daily Audit", daily_audit(st, s, day))
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-    news = st.query(f"SELECT * FROM {st.table('news_signals')} WHERE collected_at >= '{since}'")
+    news = st.query(f"""SELECT * FROM {st.table('news_signals')} WHERE collected_at >= '{since}'
+                        AND game_id LIKE '{s.sport}-%'""")
     n_news = led.append("News Signals", news)
-    runs = st.query(f"SELECT * FROM {st.table('learning_runs')} WHERE created_at >= '{since}'")
+    runs = st.query(f"""SELECT * FROM {st.table('learning_runs')} WHERE created_at >= '{since}'
+                        AND COALESCE(sport, 'nba') = '{s.sport}'""")
     n_runs = led.append("Model Change Log", runs)
     return {"forecasts": n_fc, "audit": n_audit, "news": n_news, "runs": n_runs}

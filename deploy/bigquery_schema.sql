@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS `PROJECT.ame.injuries` (
   detail STRING,
   source STRING,
   source_updated_at TIMESTAMP,
-  collected_at TIMESTAMP
+  collected_at TIMESTAMP,
+  sport STRING
 )
 PARTITION BY DATE(collected_at);
 
@@ -56,7 +57,8 @@ CREATE TABLE IF NOT EXISTS `PROJECT.ame.news_items` (
   published_at TIMESTAMP,
   teams STRING,
   source STRING,
-  collected_at TIMESTAMP
+  collected_at TIMESTAMP,
+  sport STRING
 )
 PARTITION BY DATE(collected_at);
 
@@ -122,6 +124,7 @@ CREATE TABLE IF NOT EXISTS `PROJECT.ame.learning_runs` (
   metrics STRING,
   promoted BOOL,
   notes STRING,
-  created_at TIMESTAMP
+  created_at TIMESTAMP,
+  sport STRING
 )
 PARTITION BY DATE(created_at);

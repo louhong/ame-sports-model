@@ -89,3 +89,22 @@ deploy/              GCP setup script, BigQuery DDL
   Check the first live run's `market_snapshots` rows.
 - Polymarket fees: set `POLYMARKET_TAKER_FEE_BPS` from the current fee schedule.
 - Paper only. There is no order code, by design.
+
+## NFL
+
+AME runs NFL with the same code, tables, Sheet and dashboard. Select it with `--sport nfl`
+(or `AME_SPORT=nfl`). Settings for NFL are in the `sports.nfl` block of `config/settings.yaml`.
+
+```
+ame --sport nfl backfill-results --seasons 2016-2026   # past final scores (for key numbers + ratings)
+ame --sport nfl learn                                  # fit key-number weights now
+ame --sport nfl cycle                                  # one scheduled run
+```
+
+- **Key numbers.** NFL margins bunch at 3, 7, 10 and 14. The NFL margin model is a normal curve
+  (sd 13.5) multiplied by a weight for each final margin. The weights start from a prior and are
+  learned again from all final scores each night (`margin-keys` rows in the Model Change Log).
+- **Odds API credits.** The NFL jobs run every day but pull The Odds API only on game days: on
+  the morning run, or when a game kicks off within 45 minutes (about 40 to 60 credits a month).
+- **Known limits.** Rest and back-to-back features are off for NFL (weekly games). Weather is
+  only used if a news source names it.

@@ -94,7 +94,7 @@ def daily_audit(st: Storage, s: Settings, day: date) -> list[dict]:
 
 
 def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date | None = None,
-                nightly: bool = False, run_id: str | None = None) -> dict:
+                nightly: bool = False, run_id: str | None = None, runs_since: datetime | None = None) -> dict:
     """Each cycle: push the latest run's qualified picks. Nightly: also yesterday's audit,
     the last 24h of news signals and model runs (so nothing is written twice)."""
     s = s or get_settings()
@@ -134,7 +134,8 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
     news = st.query(f"""SELECT * FROM {st.table('news_signals')} WHERE collected_at >= '{since}'
                         AND game_id LIKE '{s.sport}-%'""")
     n_news = led.append("News Signals", news)
-    runs = st.query(f"""SELECT * FROM {st.table('learning_runs')} WHERE created_at >= '{since}'
+    # A nightly job passes its own start time, so a second run the same day does not copy runs again.
+    runs = st.query(f"""SELECT * FROM {st.table('learning_runs')} WHERE created_at >= '{runs_since.isoformat() if runs_since else since}'
                         AND COALESCE(sport, 'nba') = '{s.sport}'""")
     n_runs = led.append("Model Change Log", runs)
     return {"forecasts": n_fc, "audit": n_audit, "news": n_news, "runs": n_runs}

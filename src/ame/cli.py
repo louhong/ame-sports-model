@@ -108,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         out["sync"] = daily.sync_sheets(st, s, run_id=out["predict"]["run_id"] if out["predict"]["forecasts"] else "")
     elif a.cmd == "nightly":
         st = get_storage(s)
+        t0 = datetime.now(timezone.utc)
         out = {"settled": pipeline.settle(st, s)}
         if s.get("model.weather", False):
             try:
@@ -115,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:  # weather is optional: never block learning
                 logging.exception("weather backfill failed")
                 out["weather_error"] = str(e)
-        out.update(learn=pipeline.learn(st, s), sync=daily.sync_sheets(st, s, nightly=True))
+        out.update(learn=pipeline.learn(st, s), sync=daily.sync_sheets(st, s, nightly=True, runs_since=t0))
     else:
         p.error("unknown command")
     print(json.dumps(out, default=str, indent=2))

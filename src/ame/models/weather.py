@@ -8,6 +8,10 @@ is closer to the expected margin, so the margin model gets a smaller standard de
 (If scoring is a sum of many small events, the spread of the margin grows with the square
 root of the number of points.) The total-points model is a linear fit on past outdoor games,
 shrunk toward a prior, refit each night. The scale never goes below MIN_SCALE.
+
+The narrowing is used only while past games confirm it: final margins in bad-weather games
+(expected total at least BAD_DROP points lower) must have a smaller spread than in calm games,
+after shrinking that ratio toward 1 by its sample size. Otherwise sd_scale is 1.
 """
 from __future__ import annotations
 
@@ -21,6 +25,8 @@ TERMS = ["wind_over10", "precip_mm", "snow_cm", "cold_under32"]
 PRIOR = {"wind_over10": -0.30, "precip_mm": -1.5, "snow_cm": -1.0, "cold_under32": -0.10}
 PRIOR_BASE = 44.0
 MIN_SCALE = 0.80
+BAD_DROP = 3.0
+RATIO_PRIOR_GAMES = 200
 
 
 def fit_weather_totals(rows: list[dict], prior: dict[str, float] | None = None, strength: float = 200.0) -> dict:
@@ -50,6 +56,8 @@ def expected_total(params: dict, terms: dict[str, float]) -> float:
 
 def sd_scale(params: dict | None, terms: dict[str, float]) -> float:
     params = params or {"base": PRIOR_BASE, "coef": PRIOR}
+    if params.get("apply_sd") is False:  # past games did not show tighter margins in bad weather
+        return 1.0
     base = float(params.get("base", PRIOR_BASE))
     if base <= 0:
         return 1.0

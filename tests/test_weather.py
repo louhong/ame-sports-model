@@ -78,3 +78,10 @@ def test_predict_uses_weather_and_records_it():
     run = pipeline._learn_weather(st, s, {g["game_id"]: g for g in pipeline.latest_games(st, sport="nfl")
                                           if g.get("home_score") is not None})
     assert run["model_version"] == "weather-total" and run["params"]["note"].startswith("prior")
+
+
+def test_narrowing_off_when_margins_do_not_tighten():
+    fit = {"base": 45.0, "coef": {"wind_over10": -0.6}, "apply_sd": False}
+    assert sd_scale(fit, {"wind_over10": 15.0}) == 1.0
+    fit["apply_sd"] = True
+    assert sd_scale(fit, {"wind_over10": 15.0}) < 1.0

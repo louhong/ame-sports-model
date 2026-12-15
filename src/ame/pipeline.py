@@ -445,18 +445,24 @@ def _learn_weather(st: Storage, s: Settings, games: dict[str, dict]) -> dict:
         rows.append({**wx.weather_terms(r), "total": int(g["home_score"]) + int(g["away_score"]),
                      "margin": int(g["home_score"]) - int(g["away_score"])})
     fit = fit_weather_totals(rows, WX_PRIOR, float(s.get("model.weather_prior_strength", 200)))
-    windy = [r["margin"] for r in rows if r["wind_over10"] >= 5]
-    calm = [r["margin"] for r in rows if r["wind_over10"] == 0 and r["precip_mm"] < 0.5 and r["snow_cm"] == 0]
-    metrics = {"n_outdoor": len(rows), "n_windy_15mph": len(windy),
-               "margin_sd_windy": float(np.std(windy)) if len(windy) > 1 else None,
-               "margin_sd_calm": float(np.std(calm)) if len(calm) > 1 else None,
+    from .models.weather import BAD_DROP, RATIO_PRIOR_GAMES, expected_total
+    bad = [r["margin"] for r in rows if fit["base"] - expected_total(fit, r) >= BAD_DROP]
+    calm = [r["margin"] for r in rows if fit["base"] - expected_total(fit, r) < 0.5]
+    sd_bad = float(np.std(bad)) if len(bad) > 1 else None
+    sd_calm = float(np.std(calm)) if len(calm) > 1 else None
+    ratio = (sd_bad / sd_calm) if sd_bad and sd_calm else 1.0
+    ratio_shrunk = 1 + (ratio - 1) * len(bad) / (len(bad) + RATIO_PRIOR_GAMES)
+    fit["apply_sd"] = bool(ratio_shrunk < 1.0)
+    metrics = {"n_outdoor": len(rows), "n_bad_weather": len(bad), "margin_sd_bad": sd_bad,
+               "margin_sd_calm": sd_calm, "sd_ratio_shrunk": ratio_shrunk, "apply_sd": fit["apply_sd"],
                "sd_scale_20mph": sd_scale(fit, {"wind_over10": 10.0})}
     c = fit["coef"]
     run = {"run_id": uuid.uuid4().hex[:12], "model_version": "weather-total", "n_games": len(rows),
            "params": fit, "metrics": metrics, "promoted": False, "created_at": _now(), "sport": s.sport,
            "notes": (f"weather refit ({fit['note']}): calm total {fit['base']:.1f}; per mph wind over 10 "
                      f"{c['wind_over10']:+.2f}, rain {c['precip_mm']:+.2f}/mm, snow {c['snow_cm']:+.2f}/cm, "
-                     f"cold {c['cold_under32']:+.2f}/deg; 20 mph wind -> margin sd x{metrics['sd_scale_20mph']:.2f}")}
+                     f"cold {c['cold_under32']:+.2f}/deg; margins in bad weather sd {sd_bad or 0:.1f} vs calm {sd_calm or 0:.1f} "
+                     f"-> narrowing {'ON' if fit['apply_sd'] else 'OFF'}; 20 mph wind -> margin sd x{metrics['sd_scale_20mph']:.2f}")}
     st.append("learning_runs", [run])
     return run
 

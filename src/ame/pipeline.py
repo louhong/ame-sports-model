@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from .collectors import espn, odds_api, polymarket
+from .collectors import espn, odds_api, polymarket, weather as wx
 from .config import Settings, get_settings
 from .evaluation.metrics import promotion_gate, summarize
 from .features.ratings import _dt, fit_ratings, predict_margin
@@ -18,6 +18,7 @@ from .ledger.hashing import content_hash
 from .models.ame import FEATURES, V2Model, build_features, v1_predict
 from .models.consensus import line_movement, market_consensus
 from .models.pricing import NFL_KEY_PRIOR, KeyNumberMargin, cover_prob, fit_key_weights
+from .models.weather import PRIOR as WX_PRIOR, fit_weather_totals, sd_scale
 from .news.agent import news_net_impact, run_news_agent
 from .selection.engine import evaluate_side, gauge_label, rank
 from .storage.base import Storage, get_storage
@@ -121,6 +122,37 @@ def margin_model(st: Storage, s: Settings) -> "float | KeyNumberMargin":
     return KeyNumberMargin(sd, weights or NFL_KEY_PRIOR)
 
 
+def latest_weather(st: Storage, game_ids: list[str]) -> dict[str, dict]:
+    """Newest weather row per game (an archive row, written later, replaces the forecast)."""
+    if not game_ids:
+        return {}
+    ids = ",".join(f"'{g}'" for g in game_ids)
+    rows = st.query(f"""SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY game_id ORDER BY collected_at DESC) rn
+                        FROM {st.table('weather')} WHERE game_id IN ({ids})) t WHERE rn = 1""")
+    return {r["game_id"]: r for r in rows}
+
+
+def weather_params(st: Storage, s: Settings) -> dict | None:
+    """Latest `weather-total` fit for this sport, or None (the prior is used)."""
+    rows = st.query(f"""SELECT params FROM {st.table('learning_runs')}
+                        WHERE model_version = 'weather-total' AND {_sport_sql(s.sport)}
+                        ORDER BY created_at DESC LIMIT 1""")
+    if not rows:
+        return None
+    p = rows[0]["params"]
+    return json.loads(p) if isinstance(p, str) else p
+
+
+def game_margin_model(base, terms: dict[str, float], params: dict | None):
+    """The margin model for one game: the sport's model with its sd narrowed for bad weather."""
+    k = sd_scale(params, terms)
+    if k >= 0.9999:
+        return base, k
+    if isinstance(base, KeyNumberMargin):
+        return KeyNumberMargin(base.sd * k, base.weights), k
+    return float(base) * k, k
+
+
 def _should_pull_odds(s: Settings, games: list[dict], now: datetime) -> tuple[bool, str]:
     """Credit saver (NFL): pull only near kickoff, or on the morning run of a game day."""
     near = s.get("odds_api.near_kickoff_minutes")
@@ -178,6 +210,13 @@ def collect(st: Storage | None = None, s: Settings | None = None, days_ahead: in
     except Exception as e:
         log.exception("polymarket failed: %s", e)
         stats["polymarket_error"] = str(e)
+    if s.get("model.weather", False):
+        try:
+            soon = [g for g in upcoming if g.get("start_time") and g["start_time"] > _now()]
+            stats["weather"] = st.append("weather", wx.weather_rows(soon))
+        except Exception as e:
+            log.exception("weather failed: %s", e)
+            stats["weather_error"] = str(e)
     for name, fn, table in (("injuries", lambda: espn.fetch_injuries(sport), "injuries"),
                             ("news", lambda: espn.fetch_news(sport=sport), "news_items")):
         try:
@@ -230,6 +269,10 @@ def predict(st: Storage | None = None, s: Settings | None = None, now: datetime 
     v2 = load_v2(st, s)
     snaps = snapshots_for(st, [g["game_id"] for g in open_games])
     sigs = latest_news_signals(st, [g["game_id"] for g in open_games])
+    use_wx = bool(s.get("model.weather", False))
+    wxs = latest_weather(st, [g["game_id"] for g in open_games]) if use_wx else {}
+    wxp = weather_params(st, s) if use_wx else None
+    sport_sd = sd
     prev = st.query(f"""SELECT content_hash FROM {st.table('forecasts')} WHERE {_gid_sql(s.sport)}
                         ORDER BY created_at DESC LIMIT 1""")
     prev_hash = prev[0]["content_hash"] if prev else ""
@@ -237,6 +280,8 @@ def predict(st: Storage | None = None, s: Settings | None = None, now: datetime 
 
     for g in open_games:
         gs = [x for x in snaps.get(g["game_id"], []) if x["collected_at"] <= now]
+        terms = wx.weather_terms(wxs.get(g["game_id"]))
+        sd, wx_scale = game_margin_model(sport_sd, terms, wxp) if use_wx else (sport_sd, 1.0)
         cons = market_consensus(gs, sd)
         if cons is None:
             continue
@@ -269,7 +314,10 @@ def predict(st: Storage | None = None, s: Settings | None = None, now: datetime 
                     "aggressiveness": c.aggressiveness if c else None,
                     "qualified_policies": ",".join(c.qualified) if c else "",
                     "filter_fails": ",".join(c.fails) if c else "reference",
-                    "features": {**feats, "consensus_source": cons.source, "matchup": f"{g['away_team']}@{g['home_team']}",
+                    "features": {**feats, **({"weather": {**terms, "sd_scale": round(wx_scale, 4),
+                                                          "indoor": bool((wxs.get(g["game_id"]) or {}).get("indoor"))}}
+                                             if use_wx else {}),
+                                 "consensus_source": cons.source, "matchup": f"{g['away_team']}@{g['home_team']}",
                                  "start_time": g["start_time"].isoformat()},
                     "created_at": now,
                 }
@@ -326,6 +374,8 @@ def learn(st: Storage | None = None, s: Settings | None = None) -> dict:
     games = {g["game_id"]: g for g in latest_games(st, sport=s.sport) if g.get("home_score") is not None}
     if s.get("model.key_numbers", False):
         _learn_key_numbers(st, s, games)
+    if s.get("model.weather", False):
+        _learn_weather(st, s, games)
     # Last pre-game V2 reference forecast per game = the training row.
     rows = st.query(f"""
       SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY game_id ORDER BY created_at DESC) rn
@@ -380,6 +430,33 @@ def _learn_key_numbers(st: Storage, s: Settings, games: dict[str, dict]) -> dict
            "params": {"weights": weights, "sd": float(s.get("model.margin_sd", 13.5))},
            "metrics": {"top_weights": top}, "promoted": False, "created_at": _now(), "sport": s.sport,
            "notes": "key-number weights refit from final scores: " + ", ".join(f"{k}:{w:.2f}" for k, w in top)}
+    st.append("learning_runs", [run])
+    return run
+
+
+def _learn_weather(st: Storage, s: Settings, games: dict[str, dict]) -> dict:
+    """Refit how weather lowers total points, from every final outdoor game with weather."""
+    w = latest_weather(st, list(games))
+    rows = []
+    for gid, r in w.items():
+        if r.get("indoor") or r.get("wind_mph") is None:
+            continue
+        g = games[gid]
+        rows.append({**wx.weather_terms(r), "total": int(g["home_score"]) + int(g["away_score"]),
+                     "margin": int(g["home_score"]) - int(g["away_score"])})
+    fit = fit_weather_totals(rows, WX_PRIOR, float(s.get("model.weather_prior_strength", 200)))
+    windy = [r["margin"] for r in rows if r["wind_over10"] >= 5]
+    calm = [r["margin"] for r in rows if r["wind_over10"] == 0 and r["precip_mm"] < 0.5 and r["snow_cm"] == 0]
+    metrics = {"n_outdoor": len(rows), "n_windy_15mph": len(windy),
+               "margin_sd_windy": float(np.std(windy)) if len(windy) > 1 else None,
+               "margin_sd_calm": float(np.std(calm)) if len(calm) > 1 else None,
+               "sd_scale_20mph": sd_scale(fit, {"wind_over10": 10.0})}
+    c = fit["coef"]
+    run = {"run_id": uuid.uuid4().hex[:12], "model_version": "weather-total", "n_games": len(rows),
+           "params": fit, "metrics": metrics, "promoted": False, "created_at": _now(), "sport": s.sport,
+           "notes": (f"weather refit ({fit['note']}): calm total {fit['base']:.1f}; per mph wind over 10 "
+                     f"{c['wind_over10']:+.2f}, rain {c['precip_mm']:+.2f}/mm, snow {c['snow_cm']:+.2f}/cm, "
+                     f"cold {c['cold_under32']:+.2f}/deg; 20 mph wind -> margin sd x{metrics['sd_scale_20mph']:.2f}")}
     st.append("learning_runs", [run])
     return run
 

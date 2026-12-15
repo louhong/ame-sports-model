@@ -48,6 +48,11 @@ TABLES: dict[str, dict[str, str]] = {
         "closing_home_line": "FLOAT", "closing_p_cover": "FLOAT", "clv_pts": "FLOAT",
         "clv_prob": "FLOAT", "settled_at": "TIMESTAMP",
     },
+    "weather": {
+        "game_id": "STRING", "kickoff": "TIMESTAMP", "lat": "FLOAT", "lon": "FLOAT", "roof": "STRING",
+        "indoor": "BOOL", "temp_f": "FLOAT", "wind_mph": "FLOAT", "precip_mm": "FLOAT", "snow_cm": "FLOAT",
+        "source": "STRING", "collected_at": "TIMESTAMP",
+    },
     "learning_runs": {
         "run_id": "STRING", "model_version": "STRING", "n_games": "INT", "params": "JSON",
         "metrics": "JSON", "promoted": "BOOL", "notes": "STRING", "created_at": "TIMESTAMP",

@@ -97,7 +97,8 @@ AME runs NFL with the same code, tables, Sheet and dashboard. Select it with `--
 
 ```
 ame --sport nfl backfill-results --seasons 2016-2026   # past final scores (for key numbers + ratings)
-ame --sport nfl learn                                  # fit key-number weights now
+ame --sport nfl backfill-weather                       # archive weather for past games (Open-Meteo)
+ame --sport nfl learn                                  # fit key-number and weather effects now
 ame --sport nfl cycle                                  # one scheduled run
 ```
 
@@ -106,5 +107,10 @@ ame --sport nfl cycle                                  # one scheduled run
   learned again from all final scores each night (`margin-keys` rows in the Model Change Log).
 - **Odds API credits.** The NFL jobs run every day but pull The Odds API only on game days: on
   the morning run, or when a game kicks off within 45 minutes (about 40 to 60 credits a month).
-- **Known limits.** Rest and back-to-back features are off for NFL (weekly games). Weather is
-  only used if a news source names it.
+- **Weather.** Each NFL cycle gets the Open-Meteo forecast (free, no key) for the kickoff hours
+  at each outdoor stadium. Domes and retractable roofs count as indoor; neutral sites are skipped.
+  Wind over 10 mph, rain, snow and cold lower total points, so the margin sd for that game is
+  multiplied by sqrt(expected total / calm total), never below 0.80. The effect sizes are learned
+  each night from past outdoor games with archive weather (`weather-total` rows in the Model
+  Change Log). Weather is stored per forecast in `features.weather`.
+- **Known limits.** Rest and back-to-back features are off for NFL (weekly games).

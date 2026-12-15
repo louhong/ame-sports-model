@@ -39,6 +39,17 @@ def backfill_results(days: int, sport: str = "nba", seasons: str | None = None, 
     return n
 
 
+def backfill_weather(s=None, st=None) -> int:
+    """Archive weather for every final game that has no weather row yet (NFL)."""
+    from .collectors import weather as wx
+
+    st = st or get_storage(s)
+    finals = [g for g in pipeline.latest_games(st, sport=s.sport) if g.get("home_score") is not None]
+    have = set(pipeline.latest_weather(st, [g["game_id"] for g in finals]))
+    todo = [g for g in finals if g["game_id"] not in have]
+    return st.append("weather", wx.weather_rows(todo, archive=True)) if todo else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     assert PAPER_ONLY
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -57,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     bf = sub.add_parser("backfill-results", help="load past final scores (results only)")
     bf.add_argument("--days", type=int, default=60)
     bf.add_argument("--seasons", help='whole seasons, e.g. "2016-2026" (NFL)')
+    sub.add_parser("backfill-weather", help="archive weather for past games with none (NFL)")
     sub.add_parser("cycle", help="collect + news + predict + report (one scheduled run)")
     sub.add_parser("nightly", help="settle + learn + sync")
     a = p.parse_args(argv)
@@ -82,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
         out = daily.sync_sheets(s=s, day=date.fromisoformat(a.date) if a.date else None, nightly=True)
     elif a.cmd == "backfill-results":
         out = {"games": backfill_results(a.days, s.sport, a.seasons, s)}
+    elif a.cmd == "backfill-weather":
+        out = {"weather_rows": backfill_weather(s)}
     elif a.cmd == "cycle":
         st = get_storage(s)
         out = {"collect": pipeline.collect(st, s)}
@@ -94,7 +108,14 @@ def main(argv: list[str] | None = None) -> int:
         out["sync"] = daily.sync_sheets(st, s, run_id=out["predict"]["run_id"] if out["predict"]["forecasts"] else "")
     elif a.cmd == "nightly":
         st = get_storage(s)
-        out = {"settled": pipeline.settle(st, s), "learn": pipeline.learn(st, s), "sync": daily.sync_sheets(st, s, nightly=True)}
+        out = {"settled": pipeline.settle(st, s)}
+        if s.get("model.weather", False):
+            try:
+                out["weather_rows"] = backfill_weather(s, st)
+            except Exception as e:  # weather is optional: never block learning
+                logging.exception("weather backfill failed")
+                out["weather_error"] = str(e)
+        out.update(learn=pipeline.learn(st, s), sync=daily.sync_sheets(st, s, nightly=True))
     else:
         p.error("unknown command")
     print(json.dumps(out, default=str, indent=2))

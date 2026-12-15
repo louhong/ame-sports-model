@@ -58,6 +58,8 @@ sports:
       home_court_pts: 1.5
       rating_half_life_days: 120
       min_games_to_fit: 100
+      weather: true                # Open-Meteo wind/rain/snow/cold at kickoff narrows the margin spread
+      weather_prior_strength: 200  # games of weight for the built-in weather prior
     selection:
       max_line_distance: 3.5       # only lines within 3.5 pts of the sharp line (tails are uncertain)
     odds_api:

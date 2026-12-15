@@ -116,6 +116,22 @@ CREATE TABLE IF NOT EXISTS `PROJECT.ame.settlements` (
   settled_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS `PROJECT.ame.weather` (
+  game_id STRING,
+  kickoff TIMESTAMP,
+  lat FLOAT64,
+  lon FLOAT64,
+  roof STRING,
+  indoor BOOL,
+  temp_f FLOAT64,
+  wind_mph FLOAT64,
+  precip_mm FLOAT64,
+  snow_cm FLOAT64,
+  source STRING,
+  collected_at TIMESTAMP
+)
+PARTITION BY DATE(collected_at);
+
 CREATE TABLE IF NOT EXISTS `PROJECT.ame.learning_runs` (
   run_id STRING,
   model_version STRING,

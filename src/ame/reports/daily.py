@@ -146,7 +146,8 @@ def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date 
     if not nightly:
         return {"forecasts": n_fc}
     day = day or (datetime.now(timezone.utc) - timedelta(days=1)).date()
-    n_audit = led.append("Daily Audit", daily_audit(st, s, day))
+    # Replace that day's rows, so a rerun (or a rebuild earlier that day) never leaves duplicates.
+    n_audit = led.replace_sport_rows("Daily Audit", s.sport, daily_audit(st, s, day), day=day.isoformat())
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     news = st.query(f"""SELECT * FROM {st.table('news_signals')} WHERE collected_at >= '{since}'
                         AND game_id LIKE '{s.sport}-%'""")

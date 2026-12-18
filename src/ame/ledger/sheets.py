@@ -47,13 +47,21 @@ class SheetsLedger:
         return len(rows)
 
 
-    def replace_sport_rows(self, tab: str, sport: str, rows: list[dict[str, Any]]) -> int:
-        """Rewrite one sport's rows in a tab (other sports' rows are kept). Blank sport = nba."""
+    def replace_sport_rows(self, tab: str, sport: str, rows: list[dict[str, Any]],
+                           day: str | None = None) -> int:
+        """Rewrite one sport's rows in a tab (other sports' rows are kept). Blank sport = nba.
+        With day, only that sport's rows for that date are replaced."""
         header = TABS[tab]
         ws = self.sh.worksheet(tab)
         values = ws.get_all_values()
         si = header.index("sport")
-        keep = [v for v in values[1:] if ((v[si] if len(v) > si else "") or "nba") != sport]
+
+        def mine(v: list[str]) -> bool:
+            if ((v[si] if len(v) > si else "") or "nba") != sport:
+                return False
+            return day is None or (v[0] if v else "") == day
+
+        keep = [v for v in values[1:] if not mine(v)]
         new = [[_cell(r.get(c)) for c in header] for r in rows]
         body = values[:1] + keep + new
         ws.clear()

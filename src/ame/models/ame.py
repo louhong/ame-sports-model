@@ -38,7 +38,7 @@ class V2Model:
     cov: np.ndarray
     resid_sd: float
     n_games: int
-    version: str = "v2-ame-prior"
+    version: str = "v2-ame-1.0"
 
     @classmethod
     def from_priors(cls, cfg) -> "V2Model":
@@ -65,6 +65,13 @@ class V2Model:
         adj = float(x @ self.coef)
         se = float(np.sqrt(max(x @ self.cov @ x, 0.0)) + 0.6)  # + market-anchor noise
         return Prediction(self.version, mu_mkt + adj, se, mu_mkt, dict(feats))
+
+
+def ame_version(n_games: int, step: int = 25, major: int = 100) -> str:
+    """AME (V2) version from graded games: +0.1 every `step` games, next whole version every
+    `major` games. 0-24 -> 1.0 (priors), 25 -> 1.1, 50 -> 1.2, 75 -> 1.3, 100 -> 2.0, 125 -> 2.1."""
+    n = max(0, int(n_games))
+    return f"v2-ame-{1 + n // major}.{(n % major) // step}"
 
 
 def build_features(mu_mkt: float, mu_rating: float | None, rest: dict[str, float],

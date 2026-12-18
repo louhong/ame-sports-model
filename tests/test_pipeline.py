@@ -102,7 +102,7 @@ def test_end_to_end():
     assert home and home[0]["clv_prob"] > 0
 
     run = pipeline.learn(st, s)
-    assert run["model_version"] == "v2-ame-prior"   # 1 game < 40: priors kept
+    assert run["model_version"] == "v2-ame-1.0"   # 1 game < 25: priors kept
 
     audit = daily_audit(st, s, games[0]["game_date"])
     bal = [a for a in audit if a["policy"] == "balanced"][0]
@@ -136,7 +136,7 @@ def test_learn_refit_path():
     st.append("games", [g])
     pipeline.settle(st, s)
     run = pipeline.learn(st, s)
-    assert run["model_version"].startswith("v2-ame-fit")
+    assert run["model_version"].startswith("v2-ame-")
     assert run["promoted"] is False and "gate" in run["metrics"]
     assert pipeline.load_v2(st, s).version == run["model_version"]
 
@@ -162,3 +162,9 @@ def test_final_picks_use_only_last_run_per_game():
     rows = st.query(final_picks_sql("forecasts", "settlements", "game_id LIKE 'nba-%'"))
     picks = final_picks(rows, "balanced", "v1")
     assert [(p["forecast_id"], p["result"]) for p in picks] == [("a2", "win")]
+
+
+def test_ame_version_numbers():
+    from ame.models.ame import ame_version
+    assert [ame_version(n) for n in (0, 24, 25, 50, 75, 99, 100, 125, 200)] == [
+        "v2-ame-1.0", "v2-ame-1.0", "v2-ame-1.1", "v2-ame-1.2", "v2-ame-1.3", "v2-ame-1.3", "v2-ame-2.0", "v2-ame-2.1", "v2-ame-3.0"]

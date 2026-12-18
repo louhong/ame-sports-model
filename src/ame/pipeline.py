@@ -15,7 +15,7 @@ from .evaluation.metrics import final_picks, final_picks_sql, promotion_gate, su
 from .features.ratings import _dt, fit_ratings, predict_margin
 from .features.schedule import rest_features
 from .ledger.hashing import content_hash
-from .models.ame import FEATURES, V2Model, build_features, v1_predict
+from .models.ame import FEATURES, V2Model, ame_version, build_features, v1_predict
 from .models.consensus import line_movement, market_consensus
 from .models.pricing import NFL_KEY_PRIOR, KeyNumberMargin, cover_prob, fit_key_weights
 from .models.weather import PRIOR as WX_PRIOR, fit_weather_totals, sd_scale
@@ -411,8 +411,20 @@ def learn(st: Storage | None = None, s: Settings | None = None) -> dict:
     min_n = int(s.get("model.min_games_to_fit", 150))
     run = {"run_id": uuid.uuid4().hex[:12], "n_games": n, "created_at": _now(), "promoted": False, "sport": s.sport}
     if n < min_n:
-        run.update(model_version="v2-ame-prior", params=_params(prior), metrics={"note": f"{n}/{min_n} games"},
+        run.update(model_version=ame_version(0), params=_params(prior), metrics={"note": f"{n}/{min_n} games"},
                    notes="not enough settled games; priors kept")
+        st.append("learning_runs", [run])
+        return run
+    # Refit only when another `learn_every_games` block of graded games is in; else keep the last fit.
+    step = max(1, int(s.get("model.learn_every_games", 25)))
+    major = max(step, int(s.get("model.major_version_games", 100)))
+    last = st.query(f"""SELECT * FROM {st.table('learning_runs')} WHERE model_version LIKE 'v2-%' AND notes = 'refit'
+                        AND {_sport_sql(s.sport)} ORDER BY created_at DESC LIMIT 1""")
+    if last and int(last[0]["n_games"]) // step == n // step:
+        nxt = (n // step + 1) * step
+        run.update(model_version=last[0]["model_version"], params=last[0]["params"],
+                   metrics={"note": f"{n} graded games; next refit at {nxt}"},
+                   notes=f"kept {last[0]['model_version']} ({n} graded games; next refit at {nxt})")
         st.append("learning_runs", [run])
         return run
     idx = np.argsort(order)
@@ -422,6 +434,7 @@ def learn(st: Storage | None = None, s: Settings | None = None) -> dict:
     oos_v1 = float(np.mean(ya[cut:] ** 2))
     oos_v2 = float(np.mean((ya[cut:] - Xa[cut:] @ m_tr.coef) ** 2))
     model = V2Model.fit(Xa, ya, prior, float(s.get("model.ridge_alpha", 25.0)))
+    model.version = ame_version(n, step, major)
     pol = s.get("primary_policy", "balanced")
     rows_fp = [r for r in st.query(final_picks_sql(st.table("forecasts"), st.table("settlements"), _gid_sql(s.sport)))
                if r.get("result")]

@@ -12,7 +12,9 @@ model:
   v2_b2b_pts: 1.5            # prior penalty for 2nd night of back-to-back
   home_court_pts: 2.0        # used by rating model only
   ridge_alpha: 25.0
-  min_games_to_fit: 150      # below this, V2 uses priors only
+  min_games_to_fit: 25       # below this, V2 uses priors only
+  learn_every_games: 25      # refit V2 every 25 more graded games: version +0.1 (1.1, 1.2, 1.3) (Lou, 2026-12-17)
+  major_version_games: 100   # every 100 graded games: next whole version (2.0, 3.0)
 
 selection:
   freshness_minutes: 20
@@ -57,7 +59,7 @@ sports:
       v2_b2b_pts: 0.0
       home_court_pts: 1.5
       rating_half_life_days: 120
-      min_games_to_fit: 100
+      min_games_to_fit: 25
       weather: true                # Open-Meteo wind/rain/snow/cold at kickoff narrows the margin spread
       weather_prior_strength: 200  # games of weight for the built-in weather prior
     selection:

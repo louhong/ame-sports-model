@@ -107,7 +107,7 @@ def test_nfl_pipeline_is_isolated_and_uses_key_numbers():
     from ame.config import get_settings
     nba = get_settings(sport="nba")
     assert pipeline.margin_model(st, nba) == 12.5
-    assert pipeline.load_v2(st, nba).version == "v2-ame-prior"
+    assert pipeline.load_v2(st, nba).version == "v2-ame-1.0"
     assert [g["game_id"] for g in pipeline.latest_games(st, sport="nba")] == ["nba-tonight"]
 
 

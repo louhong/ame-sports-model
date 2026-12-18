@@ -139,3 +139,26 @@ def test_learn_refit_path():
     assert run["model_version"].startswith("v2-ame-fit")
     assert run["promoted"] is False and "gate" in run["metrics"]
     assert pipeline.load_v2(st, s).version == run["model_version"]
+
+
+def test_final_picks_use_only_last_run_per_game():
+    from ame.evaluation.metrics import final_picks, final_picks_sql
+    from ame.storage.duckdb_store import DuckDBStorage
+    from datetime import datetime, timedelta, timezone
+    st = DuckDBStorage(":memory:")
+    t0 = datetime(2026, 12, 16, 22, 0, tzinfo=timezone.utc)
+    def fc(fid, gid, t, side, edge, pol, price=0.6):
+        return {"forecast_id": fid, "run_id": str(t), "game_id": gid, "model_version": "v1-consensus", "market": "spread",
+                "side": side, "home_line": 1.5, "price": price, "edge": edge, "qualified_policies": pol,
+                "filter_fails": "", "created_at": t}
+    st.append("forecasts", [
+        fc("a1", "nba-1", t0, "home", 0.05, "balanced,aggressive"),             # early run: MIN
+        fc("a2", "nba-1", t0 + timedelta(hours=2), "away", 0.04, "balanced"),  # last run flips: LAL
+        fc("b1", "nba-2", t0, "home", 0.05, "balanced"),                        # early pick ...
+        fc("b2", "nba-2", t0 + timedelta(hours=2), "home", None, "", None),     # ... last run: no bet
+    ])
+    st.append("settlements", [{"forecast_id": "a1", "game_id": "nba-1", "result": "loss", "pnl_per_unit": -1.0},
+                              {"forecast_id": "a2", "game_id": "nba-1", "result": "win", "pnl_per_unit": 0.6}])
+    rows = st.query(final_picks_sql("forecasts", "settlements", "game_id LIKE 'nba-%'"))
+    picks = final_picks(rows, "balanced", "v1")
+    assert [(p["forecast_id"], p["result"]) for p in picks] == [("a2", "win")]

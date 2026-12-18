@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     bf = sub.add_parser("backfill-results", help="load past final scores (results only)")
     bf.add_argument("--days", type=int, default=60)
     bf.add_argument("--seasons", help='whole seasons, e.g. "2016-2026" (NFL)')
+    sub.add_parser("audit-rebuild", help="recompute every past Daily Audit row for this sport")
     sub.add_parser("backfill-weather", help="archive weather for past games with none (NFL)")
     sub.add_parser("cycle", help="collect + news + predict + report (one scheduled run)")
     sub.add_parser("nightly", help="settle + learn + sync")
@@ -94,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
         out = daily.sync_sheets(s=s, day=date.fromisoformat(a.date) if a.date else None, nightly=True)
     elif a.cmd == "backfill-results":
         out = {"games": backfill_results(a.days, s.sport, a.seasons, s)}
+    elif a.cmd == "audit-rebuild":
+        out = {"audit_rows": daily.rebuild_audit(s=s)}
     elif a.cmd == "backfill-weather":
         out = {"weather_rows": backfill_weather(s)}
     elif a.cmd == "cycle":
@@ -109,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "nightly":
         st = get_storage(s)
         t0 = datetime.now(timezone.utc)
-        out = {"settled": pipeline.settle(st, s)}
+        out = {"results": pipeline.refresh_results(st, s), "settled": pipeline.settle(st, s)}
         if s.get("model.weather", False):
             try:
                 out["weather_rows"] = backfill_weather(s, st)

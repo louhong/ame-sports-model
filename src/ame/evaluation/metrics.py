@@ -12,6 +12,33 @@ def max_drawdown(pnl: list[float]) -> float:
     return float(np.max(peak - eq))
 
 
+def final_picks_sql(forecasts: str, settlements: str, where: str) -> str:
+    """Priced, qualified rows from the LAST run that priced each game (per model family),
+    joined to their settlement. A game whose last run has no qualified line has no pick."""
+    return f"""
+      WITH lr AS (SELECT game_id, SUBSTR(model_version, 1, 2) AS fam, MAX(created_at) AS t
+                  FROM {forecasts} WHERE {where} GROUP BY game_id, SUBSTR(model_version, 1, 2))
+      SELECT f.*, s.result, s.pnl_per_unit, s.clv_prob FROM {forecasts} f
+      JOIN lr ON lr.game_id = f.game_id AND lr.fam = SUBSTR(f.model_version, 1, 2) AND lr.t = f.created_at
+      LEFT JOIN {settlements} s ON s.forecast_id = f.forecast_id
+      WHERE f.price IS NOT NULL AND f.qualified_policies <> ''"""
+
+
+def final_picks(rows: list[dict], policy: str, model: str) -> list[dict]:
+    """One pick per game: among last-run rows (from final_picks_sql) that pass `policy`,
+    the line with the largest edge. This is the pick shown on the dashboard before tip-off."""
+    best: dict[str, dict] = {}
+    for r in rows:
+        if not str(r["model_version"]).startswith(model):
+            continue
+        if policy not in [p.strip() for p in str(r.get("qualified_policies") or "").split(",")]:
+            continue
+        g = r["game_id"]
+        if g not in best or (r.get("edge") or 0) > (best[g].get("edge") or 0):
+            best[g] = r
+    return list(best.values())
+
+
 def summarize(rows: list[dict]) -> dict:
     """rows: settled picks with pnl_per_unit, result, clv_prob."""
     graded = [r for r in rows if r.get("result") in ("win", "loss")]

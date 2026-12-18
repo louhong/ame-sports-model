@@ -11,7 +11,7 @@ import numpy as np
 
 from .collectors import espn, odds_api, polymarket, weather as wx
 from .config import Settings, get_settings
-from .evaluation.metrics import promotion_gate, summarize
+from .evaluation.metrics import final_picks, final_picks_sql, promotion_gate, summarize
 from .features.ratings import _dt, fit_ratings, predict_margin
 from .features.schedule import rest_features
 from .ledger.hashing import content_hash
@@ -337,6 +337,21 @@ def predict(st: Storage | None = None, s: Settings | None = None, now: datetime 
             "v2_shadow_counts": shadow}
 
 
+def refresh_results(st: Storage | None = None, s: Settings | None = None) -> int:
+    """Final scores for yesterday and today (ESPN, free). The nightly job runs this before
+    grading, so late games (after the last cycle) are graded the same night."""
+    s = s or get_settings()
+    st = st or get_storage(s)
+    n = 0
+    for d in (-2, -1, 0):
+        try:
+            g, _ = espn.fetch_scoreboard(_pt_today(s) + timedelta(days=d), s.sport)
+            n += st.append("games", g)
+        except Exception as e:
+            log.exception("results refresh failed: %s", e)
+    return n
+
+
 def settle(st: Storage | None = None, s: Settings | None = None) -> int:
     """Grade every priced forecast whose game is final. Also computes CLV vs the closing sharp line."""
     s = s or get_settings()
@@ -407,10 +422,10 @@ def learn(st: Storage | None = None, s: Settings | None = None) -> dict:
     oos_v1 = float(np.mean(ya[cut:] ** 2))
     oos_v2 = float(np.mean((ya[cut:] - Xa[cut:] @ m_tr.coef) ** 2))
     model = V2Model.fit(Xa, ya, prior, float(s.get("model.ridge_alpha", 25.0)))
-    picks = st.query(f"""SELECT f.model_version, f.game_id, s.* FROM {st.table('forecasts')} f
-                         JOIN {st.table('settlements')} s USING (forecast_id)
-                         WHERE f.qualified_policies LIKE '%{s.get('primary_policy', 'balanced')}%'
-                         AND {_gid_sql(s.sport, 'f.game_id')}""")
+    pol = s.get("primary_policy", "balanced")
+    rows_fp = [r for r in st.query(final_picks_sql(st.table("forecasts"), st.table("settlements"), _gid_sql(s.sport)))
+               if r.get("result")]
+    picks = final_picks(rows_fp, pol, "v1") + final_picks(rows_fp, pol, "v2")
     gate = promotion_gate([p for p in picks if p["model_version"].startswith("v2")],
                           [p for p in picks if p["model_version"].startswith("v1")], s)
     run.update(model_version=model.version, params=_params(model), promoted=gate["promote"],

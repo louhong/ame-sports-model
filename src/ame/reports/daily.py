@@ -6,7 +6,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 
 from ..config import Settings, get_settings
-from ..evaluation.metrics import summarize
+from ..evaluation.metrics import final_picks, final_picks_sql, summarize
 from ..selection.engine import gauge_label
 from ..storage.base import Storage, get_storage
 
@@ -70,27 +70,44 @@ def primary_report(st: Storage | None = None, s: Settings | None = None) -> str:
 
 def daily_audit(st: Storage, s: Settings, day: date) -> list[dict]:
     """Closed-loop audit: picks made for games on `day`, graded, per policy and model."""
-    rows = st.query(f"""
-      SELECT f.*, s.result, s.pnl_per_unit, s.clv_prob FROM {st.table('forecasts')} f
-      JOIN {st.table('games')} g ON g.game_id = f.game_id
-      LEFT JOIN {st.table('settlements')} s ON s.forecast_id = f.forecast_id
-      WHERE g.game_date = '{day.isoformat()}' AND f.price IS NOT NULL AND f.qualified_policies <> ''
-        AND f.game_id LIKE '{s.sport}-%'""")
+    ids = [g["game_id"] for g in st.query(f"""SELECT DISTINCT game_id FROM {st.table('games')}
+                                                 WHERE game_date = '{day.isoformat()}' AND game_id LIKE '{s.sport}-%'""")]
+    rows = []
+    if ids:
+        inlist = ",".join(f"'{g}'" for g in ids)
+        rows = st.query(final_picks_sql(st.table("forecasts"), st.table("settlements"), f"game_id IN ({inlist})"))
     out = []
     for pol in s.get("policies", {}):
         for model in ("v1", "v2"):
-            # One pick per game per run: the latest pre-game run's best candidate.
-            cand = [r for r in rows if pol in r["qualified_policies"] and r["model_version"].startswith(model)]
-            last: dict[str, dict] = {}
-            for r in sorted(cand, key=lambda r: (str(r["created_at"]), r["edge_lo"] or 0)):
-                last[r["game_id"]] = r
-            m = summarize(list(last.values()))
+            # One pick per game: the last run before tip-off, its best qualified line.
+            m = summarize(final_picks(rows, pol, model))
             out.append({"date": day.isoformat(), "policy": pol if model == "v1" else f"{pol}-v2",
                         "picks": m["n"], "graded": m["graded"], "wins": m["wins"], "hit_rate": m["hit_rate"],
                         "units": m["units"], "roi": m["roi"], "clv_mean": m["clv_mean"],
                         "clv_beat_rate": m["clv_beat_rate"], "max_drawdown": m["max_drawdown"], "notes": "",
                         "sport": s.sport})
     return out
+
+
+def rebuild_audit(st: Storage | None = None, s: Settings | None = None) -> int:
+    """Recompute the Daily Audit for every past day of this sport and replace its rows."""
+    s = s or get_settings()
+    st = st or get_storage(s)
+    if not s.sheet_id:
+        return 0
+    from ..ledger.sheets import SheetsLedger
+
+    first = st.query(f"""SELECT MIN(g.game_date) d FROM {st.table('forecasts')} f
+                         JOIN {st.table('games')} g ON g.game_id = f.game_id WHERE f.game_id LIKE '{s.sport}-%'""")
+    if not first or not first[0]["d"]:
+        return 0
+    d = first[0]["d"] if isinstance(first[0]["d"], date) else date.fromisoformat(str(first[0]["d"])[:10])
+    last = (datetime.now(timezone.utc) - timedelta(days=1)).date()
+    rows = []
+    while d <= last:
+        rows += daily_audit(st, s, d)
+        d += timedelta(days=1)
+    return SheetsLedger(s.sheet_id).replace_sport_rows("Daily Audit", s.sport, rows)
 
 
 def sync_sheets(st: Storage | None = None, s: Settings | None = None, day: date | None = None,

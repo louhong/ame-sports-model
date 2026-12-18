@@ -28,7 +28,7 @@ for role in roles/bigquery.dataEditor roles/bigquery.jobUser roles/secretmanager
   done
 done
 
-bq --location=US mk -d --if_exists=true "${PROJECT_ID}:${DATASET}" || true
+bq --location=US mk -d -f "${PROJECT_ID}:${DATASET}" || true
 
 for s in ODDS_API_KEY ANTHROPIC_API_KEY; do
   gcloud secrets describe "$s" >/dev/null 2>&1 || gcloud secrets create "$s" --replication-policy=automatic
